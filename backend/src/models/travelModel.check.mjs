@@ -27,11 +27,13 @@ const travelModelSource = readFileSync(new URL('./travelModel.js', import.meta.u
 const reportQuery = travelModelSource.slice(travelModelSource.indexOf('async function getTravelReport'), travelModelSource.indexOf('async function getMyTravels'));
 assert.doesNotMatch(reportQuery, /WHERE t\.\[Status\] = 'APPROVED'/);
 assert.doesNotMatch(reportQuery, /g\.Status = 'APPROVED' AND v\.Status = 'APPROVED'/);
-assert.match(reportQuery, /FROM vms\.SecurityTravelCheckpoints/);
-assert.match(reportQuery, /COALESCE\(\s*TRY_CONVERT\(datetime2, cp\.DepartureTime\),\s*TRY_CONVERT\(datetime2, JSON_VALUE\(CASE WHEN ISJSON\(ta\.Remark\) = 1 THEN ta\.Remark ELSE '\{\}' END, '\$\.departureAt'\), 127\)\s*\)/);
+assert.match(reportQuery, /SELECT TOP 1 DepartureDate, DepartureTime\s+FROM vms\.SecurityTravelCheckpoints\s+WHERE TravelId = t\.Id AND DepartureTime IS NOT NULL\s+ORDER BY Id DESC/);
+assert.match(reportQuery, /TRY_CONVERT\(datetime2, CONCAT\(CONVERT\(varchar\(10\), cp\.DepartureDate, 23\), ' ', CONVERT\(varchar\(8\), cp\.DepartureTime, 108\)\), 120\)/);
+assert.match(reportQuery, /COALESCE\(\s*TRY_CONVERT\(datetime2, CONCAT\(CONVERT\(varchar\(10\), cp\.DepartureDate, 23\), ' ', CONVERT\(varchar\(8\), cp\.DepartureTime, 108\)\), 120\),\s*TRY_CONVERT\(datetime2, JSON_VALUE\(CASE WHEN ISJSON\(ta\.Remark\) = 1 THEN ta\.Remark ELSE '\{\}' END, '\$\.departureAt'\), 127\)\s*\)/);
 assert.doesNotMatch(reportQuery, /CONVERT\(date, cp\.DepartureTime\)/);
-assert.match(travelModelSource, /t\.EndDate AS tanggalKembali, t\.EndTime AS jamKembali/);
-assert.doesNotMatch(travelModelSource, /COALESCE\(cp\.ReturnedDate, t\.EndDate\)/);
+assert.match(reportQuery, /COALESCE\(returnedCp\.ReturnedDate, t\.EndDate\) AS tanggalKembali/);
+assert.match(reportQuery, /COALESCE\(returnedCp\.ReturnedTime, t\.EndTime\) AS jamKembali/);
+assert.match(reportQuery, /SELECT TOP 1 ReturnedDate, ReturnedTime\s+FROM vms\.SecurityTravelCheckpoints\s+WHERE TravelId = t\.Id\s+ORDER BY Id DESC/);
 assert.match(travelModelSource, /AND \(@Level <> 1 OR NIP = @NIP\)/);
 assert.match(travelModelSource, /new sql\.Transaction\(conn\)/);
 assert.doesNotMatch(travelModelSource, /appLink|Aplikasi: \$\{appLink\}/);

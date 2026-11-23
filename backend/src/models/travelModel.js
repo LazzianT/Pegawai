@@ -177,20 +177,26 @@ async function getTravelReport(startDate, endDate) {
     .query(`
       SELECT t.NIP AS nip, e.Name AS nama, d.NamaDepartemen AS departemen,
              CONVERT(date, departed.DepartureAt) AS tanggalBerangkat, CONVERT(time(0), departed.DepartureAt) AS jamBerangkat,
-             t.EndDate AS tanggalKembali, t.EndTime AS jamKembali
+             COALESCE(returnedCp.ReturnedDate, t.EndDate) AS tanggalKembali, COALESCE(returnedCp.ReturnedTime, t.EndTime) AS jamKembali
       FROM hris_Travel t
       INNER JOIN hris_Travel_Approval ta ON ta.TravelId = t.Id AND ta.[Level] = 3 AND ta.StatusId = 3
       INNER JOIN BMC.dbo.hris_Employee e ON e.NIP = t.NIP
       LEFT JOIN BMC.dbo.MASCOSTCENTER d ON d.DepartID = e.DepartID
       OUTER APPLY (
-        SELECT TOP 1 DepartureTime
+        SELECT TOP 1 DepartureDate, DepartureTime
         FROM vms.SecurityTravelCheckpoints
         WHERE TravelId = t.Id AND DepartureTime IS NOT NULL
         ORDER BY Id DESC
       ) cp
+      OUTER APPLY (
+        SELECT TOP 1 ReturnedDate, ReturnedTime
+        FROM vms.SecurityTravelCheckpoints
+        WHERE TravelId = t.Id
+        ORDER BY Id DESC
+      ) returnedCp
       CROSS APPLY (
         SELECT COALESCE(
-          TRY_CONVERT(datetime2, cp.DepartureTime),
+          TRY_CONVERT(datetime2, CONCAT(CONVERT(varchar(10), cp.DepartureDate, 23), ' ', CONVERT(varchar(8), cp.DepartureTime, 108)), 120),
           TRY_CONVERT(datetime2, JSON_VALUE(CASE WHEN ISJSON(ta.Remark) = 1 THEN ta.Remark ELSE '{}' END, '$.departureAt'), 127)
         ) AS DepartureAt
       ) departed
