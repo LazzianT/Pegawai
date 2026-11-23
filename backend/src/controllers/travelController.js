@@ -1,8 +1,9 @@
-const { detectRole, submitTravel, getMyTravels, getTravelApprovals, getTravelQr, getQrToken, scanTravel, getTravelApprovalQueueByToken, approveTravelByQueueToken, getVehicleApprovals, getVehicleApproval, getVehicleApprovalQueueByToken, approveVehicle, approveVehicleByQueueToken, getActiveTravels, getWebApproverNIP, getTravelApprovalByToken, approveTravelByToken, approveTravel, sendTravelReminder, returnTravel } = require('../models/travelModel');
+const { detectRole, submitTravel, getTravelReport, getMyTravels, getTravelApprovals, getTravelQr, getQrToken, scanTravel, getTravelApprovalQueueByToken, approveTravelByQueueToken, getVehicleApprovals, getVehicleApproval, getVehicleApprovalQueueByToken, approveVehicle, approveVehicleByQueueToken, getActiveTravels, getWebApproverNIP, getTravelApprovalByToken, approveTravelByToken, approveTravel, sendTravelReminder, returnTravel } = require('../models/travelModel');
 const { createGroup, getGroup, getMyGroups, getGroupQr, scanGroup, requestJoin, confirmJoin, addGroupMember, addDirectGroupMember, searchGroupEmployees, removeGroupMember, submitGroup, reviseGroup, getGroupApprovals, getGroupApprovalQueue, getGroupVehicleApprovals, getGroupVehicleApprovalByToken, sendGroupTravelReminder, approveGroup, approveGroupVehicle } = require('../models/travelGroupModel');
 const { VEHICLE_MANAGER_NIPS } = require('../services/waService');
 const { verifyVehicleApprovalToken } = require('../services/vehicleApprovalToken');
 const { getTopLevel } = require('../models/cutiModel');
+const { getConnection, sql } = require('../config/db');
 
 // Kunci internal untuk approve lewat web (CodeIgniter). Bisa dioverride via env INTERNAL_KEY.
 const INTERNAL_KEY = String(process.env.INTERNAL_KEY || '').trim();
@@ -17,6 +18,21 @@ function toTime(value) {
   if (isNaN(d.getTime())) return null;
   const pad = (n) => String(n).padStart(2, '0');
   return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+}
+
+function validateTravelReportRange(startDateValue, endDateValue) {
+  const isValidDate = (value) => {
+    const date = String(value || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+    const parsed = new Date(`${date}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+  };
+  if (!isValidDate(startDateValue) || !isValidDate(endDateValue)) return 'Tanggal report harus berformat YYYY-MM-DD yang valid';
+  return String(startDateValue) <= String(endDateValue) ? null : 'Tanggal mulai tidak boleh setelah tanggal selesai';
+}
+
+function canAccessTravelReport(departID) {
+  return ['0300', '0400'].includes(String(departID || '').trim());
 }
 
 function validateTravelSubmitVehicle(vehicleType) {
@@ -246,6 +262,21 @@ async function reminderTravelHandler(req, res) {
     if (result.status === 'not_ready') return res.status(409).json({ error: 'Pengajuan sudah diproses atau belum siap diingatkan' });
     if (result.status === 'send_failed') return res.status(502).json({ error: 'WhatsApp gagal dikirim' });
     res.json({ success: true });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+}
+
+async function getTravelReportHandler(req, res) {
+  const startDate = String(req.query?.startDate || '').trim();
+  const endDate = String(req.query?.endDate || '').trim();
+  const dateError = validateTravelReportRange(startDate, endDate);
+  if (dateError) return res.status(400).json({ error: dateError });
+  try {
+    const conn = await getConnection();
+    const employee = await conn.request()
+      .input('NIP', sql.VarChar, String(req.user.id).trim())
+      .query('SELECT DepartID FROM BMC.dbo.hris_Employee WHERE NIP = @NIP');
+    if (!canAccessTravelReport(employee.recordset[0]?.DepartID)) return res.status(403).json({ error: 'Akses report tidak diizinkan' });
+    res.json({ data: await getTravelReport(startDate, endDate) });
   } catch (err) { res.status(500).json({ error: err.message }); }
 }
 
@@ -648,4 +679,4 @@ async function webApproveTravelHandler(req, res) {
   }
 }
 
-module.exports = { getAtasanHandler, submitTravelHandler, reminderTravelHandler, getMyTravelsHandler, getApprovalHandler, getTravelQrHandler, getTravelGroupQrHandler, scanTravelHandler, getTravelApprovalQueueLinkHandler, approveTravelApprovalQueueLinkHandler, getTravelApprovalLinkHandler, approveTravelApprovalLinkHandler, getVehicleApprovalHandler, getVehicleApprovalQueueLinkHandler, approveVehicleApprovalQueueLinkHandler, getVehicleApprovalLinkHandler, approveVehicleApprovalLinkHandler, approveTravelHandler, returnTravelHandler, getActiveTravelsHandler, webApproveTravelHandler, createTravelGroupHandler, getTravelGroupHandler, joinTravelGroupHandler, confirmTravelGroupHandler, addTravelGroupMemberHandler, searchTravelGroupEmployeesHandler, addDirectTravelGroupMemberHandler, removeTravelGroupMemberHandler, submitTravelGroupHandler, reviseTravelGroupHandler, getTravelGroupApprovalsHandler, approveTravelGroupHandler, getMyGroupsHandler, getGroupApprovalHandler, getGroupVehicleApprovalHandler, approveGroupVehicleHandler, toTime, travelScanFields, canReturnTravel, validateTravelSubmitVehicle, validateTravelSubmitDateTime };
+module.exports = { getAtasanHandler, getTravelReportHandler, submitTravelHandler, reminderTravelHandler, getMyTravelsHandler, getApprovalHandler, getTravelQrHandler, getTravelGroupQrHandler, scanTravelHandler, getTravelApprovalQueueLinkHandler, approveTravelApprovalQueueLinkHandler, getTravelApprovalLinkHandler, approveTravelApprovalLinkHandler, getVehicleApprovalHandler, getVehicleApprovalQueueLinkHandler, approveVehicleApprovalQueueLinkHandler, getVehicleApprovalLinkHandler, approveVehicleApprovalLinkHandler, approveTravelHandler, returnTravelHandler, getActiveTravelsHandler, webApproveTravelHandler, createTravelGroupHandler, getTravelGroupHandler, joinTravelGroupHandler, confirmTravelGroupHandler, addTravelGroupMemberHandler, searchTravelGroupEmployeesHandler, addDirectTravelGroupMemberHandler, removeTravelGroupMemberHandler, submitTravelGroupHandler, reviseTravelGroupHandler, getTravelGroupApprovalsHandler, approveTravelGroupHandler, getMyGroupsHandler, getGroupApprovalHandler, getGroupVehicleApprovalHandler, approveGroupVehicleHandler, toTime, travelScanFields, canReturnTravel, validateTravelSubmitVehicle, validateTravelSubmitDateTime, validateTravelReportRange, canAccessTravelReport };

@@ -169,6 +169,50 @@ async function autoCloseTravels() {
   return result.rowsAffected[0] || 0
 }
 
+async function getTravelReport(startDate, endDate) {
+  const conn = await getConnection();
+  const result = await conn.request()
+    .input('StartDate', sql.Date, startDate)
+    .input('EndDate', sql.Date, endDate)
+    .query(`
+      SELECT t.NIP AS nip, e.Name AS nama, d.NamaDepartemen AS departemen,
+             CONVERT(date, departed.DepartureAt) AS tanggalBerangkat, CONVERT(time(0), departed.DepartureAt) AS jamBerangkat,
+             t.EndDate AS tanggalKembali, t.EndTime AS jamKembali
+      FROM hris_Travel t
+      INNER JOIN hris_Travel_Approval ta ON ta.TravelId = t.Id AND ta.[Level] = 3 AND ta.StatusId = 3
+      INNER JOIN BMC.dbo.hris_Employee e ON e.NIP = t.NIP
+      LEFT JOIN BMC.dbo.MASCOSTCENTER d ON d.DepartID = e.DepartID
+      OUTER APPLY (
+        SELECT TOP 1 DepartureTime
+        FROM vms.SecurityTravelCheckpoints
+        WHERE TravelId = t.Id AND DepartureTime IS NOT NULL
+        ORDER BY Id DESC
+      ) cp
+      CROSS APPLY (
+        SELECT COALESCE(
+          TRY_CONVERT(datetime2, cp.DepartureTime),
+          TRY_CONVERT(datetime2, JSON_VALUE(CASE WHEN ISJSON(ta.Remark) = 1 THEN ta.Remark ELSE '{}' END, '$.departureAt'), 127)
+        ) AS DepartureAt
+      ) departed
+      WHERE departed.DepartureAt IS NOT NULL
+        AND departed.DepartureAt >= @StartDate AND departed.DepartureAt < DATEADD(day, 1, @EndDate)
+      UNION ALL
+      SELECT m.NIP AS nip, e.Name AS nama, d.NamaDepartemen AS departemen,
+             CONVERT(date, v.DepartureAt) AS tanggalBerangkat, CONVERT(time(0), v.DepartureAt) AS jamBerangkat,
+             CONVERT(date, NULL) AS tanggalKembali, CONVERT(time(0), NULL) AS jamKembali
+      FROM hris_Travel_Group g
+      INNER JOIN hris_Travel_Group_Version v ON v.GroupCode = g.GroupCode
+        AND v.VersionNo = (SELECT MAX(latest.VersionNo) FROM hris_Travel_Group_Version latest WHERE latest.GroupCode = g.GroupCode)
+      INNER JOIN hris_Travel_Group_Member m ON m.GroupCode = v.GroupCode AND m.VersionNo = v.VersionNo AND m.Status = 'ACTIVE'
+      INNER JOIN BMC.dbo.hris_Employee e ON e.NIP = m.NIP
+      LEFT JOIN BMC.dbo.MASCOSTCENTER d ON d.DepartID = e.DepartID
+      WHERE v.DepartureAt IS NOT NULL
+        AND v.DepartureAt >= @StartDate AND v.DepartureAt < DATEADD(day, 1, @EndDate)
+      ORDER BY tanggalBerangkat, nama
+    `);
+  return result.recordset;
+}
+
 async function getMyTravels(NIP) {
   const conn = await getConnection();
   const result = await conn.request()
@@ -732,4 +776,4 @@ async function getActiveTravels(NIP) {
   return result.recordset;
 }
 
-module.exports = { detectRole, submitTravel, autoCloseTravels, getMyTravels, getTravelApprovals, getTravelQr, getQrToken, scanTravel, getVehicleApprovals, getVehicleApproval, getVehicleApprovalQueueByToken, approveVehicle, approveVehicleByQueueToken, getActiveTravels, getWebApproverNIP, getTravelApprovalByToken, getTravelApprovalQueueByToken, approveTravelByToken, approveTravelByQueueToken, approveTravel, returnTravel, sendTravelReminder, syncVehicleApprovalTokens, plannedTravelDateTime, canSendTravelReminder, isTravelQrAvailable, isTravelQrReadable };
+module.exports = { detectRole, submitTravel, autoCloseTravels, getTravelReport, getMyTravels, getTravelApprovals, getTravelQr, getQrToken, scanTravel, getVehicleApprovals, getVehicleApproval, getVehicleApprovalQueueByToken, approveVehicle, approveVehicleByQueueToken, getActiveTravels, getWebApproverNIP, getTravelApprovalByToken, getTravelApprovalQueueByToken, approveTravelByToken, approveTravelByQueueToken, approveTravel, returnTravel, sendTravelReminder, syncVehicleApprovalTokens, plannedTravelDateTime, canSendTravelReminder, isTravelQrAvailable, isTravelQrReadable };

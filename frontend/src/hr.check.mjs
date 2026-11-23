@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { addWorkingDays, approvalStatus, buildCutiPayload, buildIzinPayload, buildTravelGroupPayload, buildTravelPayload, canShowTravelQr, dateRange, filterTravelApprovals, filterVehicleApprovals, formatDateInput, formatPersonName, formatTimeInput, formatScanTime, groupStatusLabel, greeting, pageFromPath, pagePath, qrTravelCopy, qrTravelStatus, travelApprovalFromPath, travelQrFromPath, validateCutiForm, validateIzinForm, validateLogin, validateTravelForm, validateTravelGroupForm, vehicleLabel } from './hr.js'
+import { addWorkingDays, approvalStatus, buildCutiPayload, buildIzinPayload, buildTravelGroupPayload, buildTravelPayload, buildTravelReportExportRows, travelReportFileName, canShowTravelQr, dateRange, filterTravelApprovals, filterVehicleApprovals, formatDateInput, canAccessTravelReport, mapTravelReportRow, formatPersonName, formatTimeInput, formatScanTime, groupStatusLabel, greeting, pageFromPath, pagePath, qrTravelCopy, qrTravelStatus, travelApprovalFromPath, travelQrFromPath, validateCutiForm, validateIzinForm, validateLogin, validateTravelForm, validateTravelGroupForm, vehicleLabel } from './hr.js'
 import { sha1 } from './services/api.js'
 
 assert.equal(await sha1('abc'), 'a9993e364706816aba3e25717850c26c9cd0d89d')
@@ -65,6 +65,28 @@ assert.deepEqual(dateRange('2026-01-01', '2026-01-03'), ['2026-01-01', '2026-01-
 assert.equal(addWorkingDays('2026-10-30', 1), '2026-11-02')
 assert.equal(addWorkingDays('2026-10-29', 2), '2026-11-02')
 assert.equal(addWorkingDays('2026-10-26', 5), '2026-11-02')
+assert.equal(pagePath('Report Tugas Luar'), '/report-tugas-luar')
+assert.equal(pageFromPath('/report-tugas-luar'), 'Report Tugas Luar')
+assert.equal(canAccessTravelReport('0300'), true)
+assert.equal(canAccessTravelReport('0400'), true)
+assert.equal(canAccessTravelReport('0301'), false)
+assert.match(readFileSync(new URL('./App.jsx', import.meta.url), 'utf8'), /api\('\/user\/profile', session\.token\)/)
+assert.match(readFileSync(new URL('./pages/DashboardPage.jsx', import.meta.url), 'utf8'), /active === 'Report Tugas Luar' && !canAccessTravelReport\(user\?\.departID\) \? <div className="dashboard-alert" role="alert">Akses report tidak diizinkan<\/div>/)
+assert.match(readFileSync(new URL('../../backend/src/controllers/userController.js', import.meta.url), 'utf8'), /departID: String\(user\.DepartID/)
+assert.match(readFileSync(new URL('../../backend/src/models/userModel.js', import.meta.url), 'utf8'), /a\.DepartID, c\.Jobtitle/)
+assert.deepEqual(mapTravelReportRow({ tanggalBerangkat: '2026-11-23', jamBerangkat: '08:00:00', tanggalKembali: null, jamKembali: null }), { tanggalBerangkat: '2026-11-23', jamBerangkat: '08:00', tanggalKembali: '—', jamKembali: '—' })
+assert.equal(mapTravelReportRow({ jamBerangkat: '1970-01-01T08:30:00.000Z' }).jamBerangkat, '08:30')
+assert.deepEqual(buildTravelReportExportRows([{ nip: '123', nama: 'Ayu', departemen: 'HC', tanggalBerangkat: '23 Nov 2026', jamBerangkat: '08:00', tanggalKembali: '—', jamKembali: '—' }]), [{ NIP: '123', Nama: 'Ayu', Departemen: 'HC', 'Tanggal Berangkat': '23 Nov 2026', 'Jam Berangkat': '08:00', 'Tanggal Kembali': '—', 'Jam Kembali': '—' }])
+assert.equal(travelReportFileName('2026-10-01', '2026-10-31'), 'report-tugas-luar-2026-10-01-2026-10-31.xlsx')
+const travelReportPage = readFileSync(new URL('./pages/TravelReportPage.jsx', import.meta.url), 'utf8')
+assert.match(travelReportPage, /Tanggal mulai keberangkatan/)
+assert.match(travelReportPage, /Tanggal selesai keberangkatan/)
+assert.match(travelReportPage, /startDate=\$\{encodeURIComponent\(startDate\)\}&endDate=\$\{encodeURIComponent\(endDate\)\}/)
+assert.match(travelReportPage, /startDate > endDate/)
+assert.match(travelReportPage, /await import\('xlsx'\)/)
+assert.match(travelReportPage, /catch \(exportError\)/)
+assert.match(travelReportPage, /exportError\.message/)
+assert.match(travelReportPage, /disabled=\{state !== 'ready' \|\| Boolean\(error\) \|\| Boolean\(rangeError\) \|\| rows\.length === 0\}/)
 assert.equal(pagePath('Cuti'), '/cuti')
 assert.equal(pageFromPath('/izin'), 'Izin')
 assert.equal(pageFromPath('/cuti-khusus'), 'Cuti Khusus')

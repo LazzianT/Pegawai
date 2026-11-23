@@ -24,6 +24,14 @@ assert.equal(canSendTravelReminder({ status: 'pending', isActive: 0, currentLeve
 assert.equal(canSendTravelReminder({ status: 'pending', isActive: 1, currentLevel: 1, approvalStatus: 3, approverNIP: '5743' }), false);
 assert.equal(canSendTravelReminder({ status: 'pending', isActive: 1, currentLevel: 1, approvalStatus: 1, approverNIP: '' }), false);
 const travelModelSource = readFileSync(new URL('./travelModel.js', import.meta.url), 'utf8');
+const reportQuery = travelModelSource.slice(travelModelSource.indexOf('async function getTravelReport'), travelModelSource.indexOf('async function getMyTravels'));
+assert.doesNotMatch(reportQuery, /WHERE t\.\[Status\] = 'APPROVED'/);
+assert.doesNotMatch(reportQuery, /g\.Status = 'APPROVED' AND v\.Status = 'APPROVED'/);
+assert.match(reportQuery, /FROM vms\.SecurityTravelCheckpoints/);
+assert.match(reportQuery, /COALESCE\(\s*TRY_CONVERT\(datetime2, cp\.DepartureTime\),\s*TRY_CONVERT\(datetime2, JSON_VALUE\(CASE WHEN ISJSON\(ta\.Remark\) = 1 THEN ta\.Remark ELSE '\{\}' END, '\$\.departureAt'\), 127\)\s*\)/);
+assert.doesNotMatch(reportQuery, /CONVERT\(date, cp\.DepartureTime\)/);
+assert.match(travelModelSource, /t\.EndDate AS tanggalKembali, t\.EndTime AS jamKembali/);
+assert.doesNotMatch(travelModelSource, /COALESCE\(cp\.ReturnedDate, t\.EndDate\)/);
 assert.match(travelModelSource, /AND \(@Level <> 1 OR NIP = @NIP\)/);
 assert.match(travelModelSource, /new sql\.Transaction\(conn\)/);
 assert.doesNotMatch(travelModelSource, /appLink|Aplikasi: \$\{appLink\}/);

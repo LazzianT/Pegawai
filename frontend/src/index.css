@@ -34,6 +34,18 @@ button:disabled { cursor: not-allowed; }
 .page-transition { animation: page-enter .28s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .page-transition, .enter, .tour-card, .detail-layer, .detail-card { animation: none; } }
 @media (max-width: 560px) { .qr-travel-details > div { grid-template-columns: 1fr; gap: 4px; } .qr-time-summary { grid-template-columns: 1fr; } .detail-list div { grid-template-columns: 1fr; gap: 4px; } }
+.travel-report-date { display: grid; gap: 7px; max-width: 260px; margin-bottom: 20px; font-size: 12px; font-weight: 700; }
+.travel-report-date input { min-height: 42px; padding: 8px 10px; border: 1px solid var(--navy-12); border-radius: 9px; color: var(--color-navy); background: var(--color-primary); }
+.travel-report-export { display: inline-flex; align-items: center; gap: 9px; min-height: 46px; margin: 0 0 24px; padding: 0 20px; border: 0; border-radius: 10px; background: var(--color-navy); color: var(--color-primary); font-size: 13px; font-weight: 700; box-shadow: 0 5px 14px rgba(15,39,73,.2); transition: background .18s ease, transform .18s ease, box-shadow .18s ease; }
+.travel-report-export::before { content: '↓'; display: grid; width: 22px; height: 22px; place-items: center; border: 1px solid rgba(255,255,255,.45); border-radius: 6px; font-size: 16px; line-height: 1; }
+.travel-report-export:hover:not(:disabled) { background: #183b68; box-shadow: 0 7px 18px rgba(15,39,73,.25); transform: translateY(-1px); }
+.travel-report-export:disabled { opacity: .45; box-shadow: none; }
+.travel-report-export:focus-visible { outline-color: var(--color-navy); outline-offset: 3px; }
+.travel-report-table-wrap { overflow-x: auto; }
+.travel-report-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+.travel-report-table th, .travel-report-table td { padding: 12px 10px; border-bottom: 1px solid var(--navy-08); vertical-align: top; }
+.travel-report-table th { color: var(--navy-70); font-size: 10px; text-transform: uppercase; letter-spacing: .04em; }
+@media (max-width: 700px) { .travel-report-table thead { display: none; } .travel-report-table, .travel-report-table tbody, .travel-report-table tr, .travel-report-table td { display: block; width: 100%; } .travel-report-table tr { margin-bottom: 12px; padding: 8px; border: 1px solid var(--navy-08); border-radius: 10px; } .travel-report-table td { display: grid; grid-template-columns: 110px 1fr; gap: 10px; padding: 7px 4px; border-bottom: 0; } .travel-report-table td::before { content: attr(data-label); color: var(--navy-70); font-size: 10px; font-weight: 700; } }
 .tour-layer { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(15,39,73,.28); }
 .tour-card { width: min(100%, 420px); padding: 28px; border: 1px solid var(--navy-08); border-radius: 16px; background: var(--color-primary); box-shadow: 0 20px 50px rgba(15,39,73,.2); animation: page-enter .25s ease-out both; }
 .tour-card-summary { transform: translateY(72px); }

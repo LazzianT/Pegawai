@@ -56,7 +56,7 @@ async function getEmployeeByNIP(NIP) {
   const result = await conn.request()
     .input('NIP', NIP)
     .query(`
-      SELECT a.NIP, a.Name, a.Email, c.Jobtitle, d.NamaDepartemen
+      SELECT a.NIP, a.Name, a.Email, a.DepartID, c.Jobtitle, d.NamaDepartemen
       FROM hris_Employee a
       LEFT JOIN hris_EmployeeCareerPath b ON a.NIP = b.NIP AND b.is_Archive = 0
       LEFT JOIN hris_Jobtitle c ON b.Id_Jobtitle = c.Id_Jobtitle

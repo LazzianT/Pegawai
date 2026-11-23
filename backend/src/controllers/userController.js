@@ -76,6 +76,7 @@ async function getProfileHandler(req, res) {
     }
     res.json({
       nip: user.NIP,
+      departID: String(user.DepartID || '').trim(),
       name: (user.Name || '').trim(),
       email: (user.Email || '').trim() || null,
       jabatan: (user.Jobtitle || '').trim() || null,

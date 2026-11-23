@@ -53,6 +53,22 @@ export function filterTravelApprovals(rows, tab = 'pending') {
   return tab === 'all' ? items : items.filter((item) => approvalStatus(item.statusId) === tab)
 }
 
+export function buildTravelReportExportRows(rows) {
+  return rows.map((row) => ({
+    NIP: row.nip,
+    Nama: row.nama,
+    Departemen: row.departemen || '—',
+    'Tanggal Berangkat': row.tanggalBerangkat,
+    'Jam Berangkat': row.jamBerangkat,
+    'Tanggal Kembali': row.tanggalKembali,
+    'Jam Kembali': row.jamKembali,
+  }))
+}
+
+export function travelReportFileName(startDate, endDate) {
+  return `report-tugas-luar-${startDate}-${endDate}.xlsx`
+}
+
 export function formatPersonName(value) {
   return String(value || '').trim().toLocaleLowerCase('id-ID').replace(/\b\p{L}/gu, (letter) => letter.toLocaleUpperCase('id-ID'))
 }
@@ -129,7 +145,19 @@ export function addWorkingDays(start, days) {
 
 export function monthKey(value) { return String(value || '').slice(0, 7) }
 
-const PAGE_ROUTES = { Dashboard: '/dashboard', Cuti: '/cuti', Izin: '/izin', 'Cuti Khusus': '/cuti-khusus', 'Tugas Luar': '/tugas-luar', 'Approval Kendaraan': '/approval/kendaraan', 'Approval Group': '/approval/group', 'My Profile': '/profile' }
+export function canAccessTravelReport(departID) { return ['0300', '0400'].includes(String(departID || '').trim()) }
+
+export function mapTravelReportRow(row) {
+  const formatTime = (value) => {
+    if (!value) return '—'
+    const text = String(value)
+    const time = text.match(/(?:T|^)(\d{2}):(\d{2})/)
+    return time ? `${time[1]}:${time[2]}` : text.slice(0, 5)
+  }
+  return { ...row, tanggalBerangkat: row?.tanggalBerangkat || '—', jamBerangkat: formatTime(row?.jamBerangkat), tanggalKembali: row?.tanggalKembali || '—', jamKembali: formatTime(row?.jamKembali) }
+}
+
+const PAGE_ROUTES = { 'Report Tugas Luar': '/report-tugas-luar', Dashboard: '/dashboard', Cuti: '/cuti', Izin: '/izin', 'Cuti Khusus': '/cuti-khusus', 'Tugas Luar': '/tugas-luar', 'Approval Kendaraan': '/approval/kendaraan', 'Approval Group': '/approval/group', 'My Profile': '/profile' }
 
 export function pagePath(type) { return PAGE_ROUTES[type] || PAGE_ROUTES.Dashboard }
 

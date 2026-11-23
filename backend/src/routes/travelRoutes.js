@@ -1,6 +1,6 @@
 const express = require('express');
 const { authenticate } = require('../middleware/auth');
-const { getAtasanHandler, submitTravelHandler, reminderTravelHandler, getMyTravelsHandler, getMyGroupsHandler, getApprovalHandler, getTravelQrHandler, getTravelGroupQrHandler, scanTravelHandler, getTravelApprovalQueueLinkHandler, approveTravelApprovalQueueLinkHandler, getTravelApprovalLinkHandler, approveTravelApprovalLinkHandler, getVehicleApprovalHandler, getVehicleApprovalQueueLinkHandler, approveVehicleApprovalQueueLinkHandler, getVehicleApprovalLinkHandler, approveVehicleApprovalLinkHandler, approveTravelHandler, returnTravelHandler, getActiveTravelsHandler, webApproveTravelHandler, createTravelGroupHandler, getTravelGroupHandler, joinTravelGroupHandler, confirmTravelGroupHandler, addTravelGroupMemberHandler, removeTravelGroupMemberHandler, submitTravelGroupHandler, reviseTravelGroupHandler, getTravelGroupApprovalsHandler, approveTravelGroupHandler, getGroupApprovalHandler, getGroupVehicleApprovalHandler, approveGroupVehicleHandler, searchTravelGroupEmployeesHandler, addDirectTravelGroupMemberHandler } = require('../controllers/travelController');
+const { getAtasanHandler, getTravelReportHandler, submitTravelHandler, reminderTravelHandler, getMyTravelsHandler, getMyGroupsHandler, getApprovalHandler, getTravelQrHandler, getTravelGroupQrHandler, scanTravelHandler, getTravelApprovalQueueLinkHandler, approveTravelApprovalQueueLinkHandler, getTravelApprovalLinkHandler, approveTravelApprovalLinkHandler, getVehicleApprovalHandler, getVehicleApprovalQueueLinkHandler, approveVehicleApprovalQueueLinkHandler, getVehicleApprovalLinkHandler, approveVehicleApprovalLinkHandler, approveTravelHandler, returnTravelHandler, getActiveTravelsHandler, webApproveTravelHandler, createTravelGroupHandler, getTravelGroupHandler, joinTravelGroupHandler, confirmTravelGroupHandler, addTravelGroupMemberHandler, removeTravelGroupMemberHandler, submitTravelGroupHandler, reviseTravelGroupHandler, getTravelGroupApprovalsHandler, approveTravelGroupHandler, getGroupApprovalHandler, getGroupVehicleApprovalHandler, approveGroupVehicleHandler, searchTravelGroupEmployeesHandler, addDirectTravelGroupMemberHandler } = require('../controllers/travelController');
 
 const router = express.Router();
 
@@ -21,6 +21,7 @@ router.post('/approval/kendaraan/:token', approveVehicleApprovalLinkHandler);
 router.use(authenticate);
 
 router.get('/atasan', getAtasanHandler);
+router.get('/report', getTravelReportHandler);
 router.get('/employees', searchTravelGroupEmployeesHandler);
 router.get('/groups/mine', getMyGroupsHandler);
 router.get('/groups/approval', getGroupApprovalHandler);

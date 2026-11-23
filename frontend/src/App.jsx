@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { api } from './services/api'
 import LoginPage from './pages/LoginPage'
 import DashboardPage from './pages/DashboardPage'
 import TravelQrPage from './pages/TravelQrPage'
@@ -24,6 +25,17 @@ export default function App() {
   const qr = travelQrFromPath(window.location.pathname)
   const [session, setSession] = useState(readSession)
   const [showTour, setShowTour] = useState(() => localStorage.getItem(TOUR_KEY) !== '1')
+  useEffect(() => {
+    if (!session?.token || Object.prototype.hasOwnProperty.call(session.user || {}, 'departID')) return
+    let alive = true
+    api('/user/profile', session.token).then((profile) => {
+      if (!alive) return
+      const user = { ...session.user, departID: profile?.departID || '' }
+      localStorage.setItem(USER_KEY, JSON.stringify(user))
+      setSession((current) => current?.token === session.token ? { ...current, user } : current)
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [session])
   const closeTour = () => { localStorage.setItem(TOUR_KEY, '1'); setShowTour(false) }
   if (approval?.role === 'atasan') return <TravelApprovalLinkPage token={approval.token} queue={approval.queue} />
   if (approval?.role === 'kendaraan') return <VehicleApprovalLinkPage token={approval.token} queue={approval.queue} />
