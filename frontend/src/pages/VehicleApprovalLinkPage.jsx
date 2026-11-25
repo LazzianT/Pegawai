@@ -37,7 +37,7 @@ export default function VehicleApprovalLinkPage({ token, queue = false }) {
     setError('')
     setProcessing(item.id)
     try {
-      await publicApi(path, { method: 'POST', body: JSON.stringify({ action, vehicleType: selection.type, vehiclePlate: selection.plate, driverMode: selection.driverMode, driverName: String(selection.driverName || '').trim(), ...(queue ? { travelId: item.id } : {}) }) })
+      await publicApi(path, { method: 'POST', body: JSON.stringify({ action, vehicleType: selection.type, vehiclePlate: selection.plate, driverMode: ['OFFICE', 'MOTOR'].includes(selection.type) ? selection.driverMode : '', driverName: ['OFFICE', 'MOTOR'].includes(selection.type) ? String(selection.driverName || '').trim() : '', ...(queue ? { travelId: item.id } : {}) }) })
       setToast(action === 'approve' ? 'Pengajuan kendaraan berhasil disetujui.' : 'Pengajuan kendaraan berhasil ditolak.')
       setTab(action === 'approve' ? 'approved' : 'rejected')
       await load()
