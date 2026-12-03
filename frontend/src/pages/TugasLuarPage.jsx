@@ -159,6 +159,7 @@ export default function TugasLuarPage({ token, user, rows, onSubmitted }) {
     setReminderError('')
     try {
       await api('/travel/reminder', token, { method: 'POST', body: JSON.stringify({ id }) })
+      setReminderRetryAt((current) => ({ ...current, [id]: new Date(Date.now() + 15 * 60 * 1000).toISOString() }))
       setReminderMessage(`Pengingat untuk ${id} berhasil dikirim.`)
       onSubmitted?.()
     } catch (error) {

@@ -11,6 +11,7 @@ assert.equal((await import('./hr.js')).driverDisplayName({ nama: 'Sari' }), 'Sar
 const tugasLuarSource = readFileSync(new URL('./pages/TugasLuarPage.jsx', import.meta.url), 'utf8')
 const apiSource = readFileSync(new URL('./services/api.js', import.meta.url), 'utf8')
 assert.match(tugasLuarSource, /reminderWaitMs/)
+assert.match(tugasLuarSource, /Date\.now\(\) \+ 15 \* 60 \* 1000/)
 assert.match(tugasLuarSource, /reminderCooldownMs/)
 assert.match(tugasLuarSource, /Pengingat dapat dikirim kembali pukul/)
 assert.match(apiSource, /Object\.assign\(this, details\)/)
