@@ -185,7 +185,7 @@ async function getTravelReport(startDate, endDate) {
     .input('StartDate', sql.Date, startDate)
     .input('EndDate', sql.Date, endDate)
     .query(`
-      SELECT t.NIP AS nip, e.Name AS nama, d.NamaDepartemen AS departemen,
+      SELECT t.NIP AS nip, e.Name AS nama, d.NamaDepartemen AS departemen, t.VehiclePlate AS nomorKendaraan,
              CONVERT(date, departed.DepartureAt) AS tanggalBerangkat, CONVERT(time(0), departed.DepartureAt) AS jamBerangkat,
              COALESCE(returnedCp.ReturnedDate, t.EndDate) AS tanggalKembali, COALESCE(returnedCp.ReturnedTime, t.EndTime) AS jamKembali
       FROM hris_Travel t
@@ -213,7 +213,7 @@ async function getTravelReport(startDate, endDate) {
       WHERE departed.DepartureAt IS NOT NULL
         AND departed.DepartureAt >= @StartDate AND departed.DepartureAt < DATEADD(day, 1, @EndDate)
       UNION ALL
-      SELECT m.NIP AS nip, e.Name AS nama, d.NamaDepartemen AS departemen,
+      SELECT m.NIP AS nip, e.Name AS nama, d.NamaDepartemen AS departemen, v.VehiclePlate AS nomorKendaraan,
              CONVERT(date, v.DepartureAt) AS tanggalBerangkat, CONVERT(time(0), v.DepartureAt) AS jamBerangkat,
              CONVERT(date, NULL) AS tanggalKembali, CONVERT(time(0), NULL) AS jamKembali
       FROM hris_Travel_Group g

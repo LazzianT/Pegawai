@@ -58,6 +58,7 @@ export function buildTravelReportExportRows(rows) {
     NIP: row.nip,
     Nama: row.nama,
     Departemen: row.departemen || '—',
+    'Nomor Kendaraan': row.nomorKendaraan || '—',
     'Tanggal Berangkat': row.tanggalBerangkat,
     'Jam Berangkat': row.jamBerangkat,
     'Tanggal Kembali': row.tanggalKembali,

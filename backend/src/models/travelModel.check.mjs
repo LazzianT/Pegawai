@@ -35,6 +35,8 @@ assert.match(travelModelSource, /MERGE dbo\.hris_Travel_Reminder/);
 assert.match(travelModelSource, /AS ReminderCooldownMs/);
 assert.match(travelModelSource, /WITH \(UPDLOCK, HOLDLOCK\)[\s\S]*InpDate/);
 const reportQuery = travelModelSource.slice(travelModelSource.indexOf('async function getTravelReport'), travelModelSource.indexOf('async function getMyTravels'));
+assert.match(reportQuery, /t\.VehiclePlate AS nomorKendaraan/);
+assert.match(reportQuery, /v\.VehiclePlate AS nomorKendaraan/);
 assert.doesNotMatch(reportQuery, /WHERE t\.\[Status\] = 'APPROVED'/);
 assert.doesNotMatch(reportQuery, /g\.Status = 'APPROVED' AND v\.Status = 'APPROVED'/);
 assert.match(reportQuery, /SELECT TOP 1 DepartureDate, DepartureTime\s+FROM vms\.SecurityTravelCheckpoints\s+WHERE TravelId = t\.Id AND DepartureTime IS NOT NULL\s+ORDER BY Id DESC/);
