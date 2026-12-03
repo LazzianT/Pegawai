@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { groupApprovalTransition, groupApproverNips, groupStatusAfterApproval, groupVehicleTransition, validateGroupMembers, autoCloseTravelGroups, canSendGroupTravelReminder } from './travelGroupModel.js'
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
+const { groupApprovalTransition, groupApproverNips, groupStatusAfterApproval, groupVehicleTransition, validateGroupMembers, autoCloseTravelGroups, canSendGroupTravelReminder, groupReminderKey, cooldownRetryAt } = require('./travelGroupModel.js')
 import { formatTravelApprovalMessage, formatTravelApprovedMessage } from '../services/waService.js'
 
 assert.deepEqual(groupApproverNips([
@@ -25,6 +27,10 @@ assert.match(source, /QrToken/)
 assert.match(source, /DepartureAt/)
 assert.equal(typeof autoCloseTravelGroups, 'function')
 assert.equal(canSendGroupTravelReminder({ groupStatus: 'PENDING', versionStatus: 'PENDING', isMember: true, approverCount: 1 }), true)
+assert.equal(groupReminderKey('TL-ABC123', 1), 'G.TL-ABC123.1')
+assert.notEqual(groupReminderKey('TL-ABC123', 1), groupReminderKey('TL-ABC123', 2))
+assert.equal(cooldownRetryAt(null, '2026-12-03T12:00:00Z', '2026-12-03T12:14:59Z'), '2026-12-03T12:15:00.000Z')
+assert.equal(cooldownRetryAt(null, '2026-12-03T12:00:00Z', '2026-12-03T12:15:00Z'), null)
 assert.equal(canSendGroupTravelReminder({ groupStatus: 'APPROVED', versionStatus: 'APPROVED', isMember: true, approverCount: 1 }), false)
 assert.equal(canSendGroupTravelReminder({ groupStatus: 'PENDING', versionStatus: 'PENDING', isMember: false, approverCount: 1 }), false)
 assert.equal(canSendGroupTravelReminder({ groupStatus: 'PENDING', versionStatus: 'PENDING', isMember: true, approverCount: 0 }), false)
@@ -51,6 +57,12 @@ assert.match(source, /DriverMode = CASE WHEN @Status = 'APPROVED'/)
 assert.match(source, /DriverName = CASE WHEN @Status = 'APPROVED'/)
 assert.match(source, /sendWaToNIP\(/)
 assert.match(source, /async function sendGroupTravelReminder\(/)
+assert.match(source, /sp_getapplock/)
+assert.match(source, /v\.CreatedAt/)
+assert.match(source, /LastSentAtUtc/)
+assert.match(source, /AS ReminderCooldownMs/)
+assert.match(source, /input\('ReminderKey', sql\.VarChar, reminderKey\)/)
+assert.match(source, /MERGE dbo\.hris_Travel_Reminder/)
 assert.match(source, /g\.CreatorNIP/)
 assert.match(source, /FROM hris_Travel_Group_Approval a INNER JOIN hris_Travel_Group g/)
 assert.match(source, /INNER JOIN hris_Travel_Group g ON g\.GroupCode = a\.GroupCode\r?\n    INNER JOIN hris_Travel_Group_Version v/)

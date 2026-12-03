@@ -30,7 +30,7 @@ export async function sha1(value) {
 }
 
 export class ApiError extends Error {
-  constructor(message, status = 0) { super(message); this.status = status }
+  constructor(message, status = 0, details = {}) { super(message); this.status = status; Object.assign(this, details) }
 }
 
 export async function publicApi(path, options = {}) {
@@ -47,7 +47,7 @@ export async function api(path, token, options = {}) {
   })
   const data = await response.json().catch(() => null)
   if (response.status === 401) throw new ApiError('Sesi berakhir, silakan masuk lagi', 401)
-  if (!response.ok) throw new ApiError(data?.error || 'Data tidak dapat dimuat.', response.status)
+  if (!response.ok) throw new ApiError(data?.error || 'Data tidak dapat dimuat.', response.status, data || {})
   return data
 }
 

@@ -171,7 +171,7 @@ async function approveTravelGroupHandler(req, res) {
 }
 
 async function getMyGroupsHandler(req, res) {
-  try { res.json({ data: await getMyGroups(String(req.user.id).trim()) }); } catch (err) { res.status(500).json({ error: err.message }); }
+  try { res.json({ data: (await getMyGroups(String(req.user.id).trim())).map((row) => ({ ...row, createdAt: row.CreatedAt, reminderLastSentAt: row.LastSentAtUtc, reminderCooldownMs: Number(row.ReminderCooldownMs) || 0 })) }); } catch (err) { res.status(500).json({ error: err.message }); }
 }
 
 async function getGroupApprovalHandler(req, res) {
@@ -260,6 +260,7 @@ async function reminderTravelHandler(req, res) {
       : await sendTravelReminder(travelId, String(req.user.id).trim());
     if (result.status === 'not_found') return res.status(404).json({ error: 'Pengajuan tugas luar tidak ditemukan' });
     if (result.status === 'not_ready') return res.status(409).json({ error: 'Pengajuan sudah diproses atau belum siap diingatkan' });
+    if (result.status === 'cooldown') return res.status(429).json({ error: 'Pengingat dapat dikirim setelah 15 menit.', retryAt: result.retryAt });
     if (result.status === 'send_failed') return res.status(502).json({ error: 'WhatsApp gagal dikirim' });
     res.json({ success: true });
   } catch (err) { res.status(500).json({ error: err.message }); }
@@ -285,6 +286,9 @@ async function getMyTravelsHandler(req, res) {
     const rows = await getMyTravels(req.user.id);
     const travels = rows.map((r) => ({
       id: r.Id,
+      createdAt: r.InpDate,
+      reminderLastSentAt: r.LastSentAtUtc,
+      reminderCooldownMs: Number(r.ReminderCooldownMs) || 0,
       jenis: (r.Tujuan || '').trim(),
       alasan: (r.Keperluan || '').trim(),
       tanggalMulai: r.StartDate,

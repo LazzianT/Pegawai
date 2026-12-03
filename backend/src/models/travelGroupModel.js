@@ -4,6 +4,21 @@ const { sendTravelWaToNIP, sendWaToNIP, formatTravelApprovalMessage, formatTrave
 const { createVehicleApprovalToken } = require('../services/vehicleApprovalToken');
 const { normalizeTravelApproverNIP } = require('./travelApprover');
 
+function groupReminderKey(groupCode, version) {
+  return `G.${String(groupCode || '').trim()}.${Number(version)}`;
+}
+
+function cooldownRetryAt(lastSentAt, submittedAt, now = new Date()) {
+  const baseline = Math.max(new Date(lastSentAt || 0).getTime(), new Date(submittedAt || 0).getTime());
+  const retry = baseline + 15 * 60 * 1000;
+  return Number.isFinite(retry) && retry > new Date(now).getTime() ? new Date(retry).toISOString() : null;
+}
+
+function cooldownRemainingMs(lastSentAt, submittedAt, now = new Date()) {
+  const retryAt = cooldownRetryAt(lastSentAt, submittedAt, now);
+  return retryAt ? new Date(retryAt).getTime() - new Date(now).getTime() : 0;
+}
+
 function validateGroupMembers(values) {
   const members = [...new Set((Array.isArray(values) ? values : []).map((value) => String(value || '').trim()).filter(Boolean))];
   if (!members.length) throw new Error('Minimal 1 anggota group wajib dipilih');
@@ -194,7 +209,7 @@ async function submitGroup(code, actorNIP, input = {}) {
   await tx.begin();
   await tx.request().query('SET XACT_ABORT ON;');
   try {
-    const versionResult = await tx.request().input('Code', sql.VarChar, code).input('ActorNIP', sql.VarChar, actorNIP).query(`SELECT TOP 1 g.Status, v.VersionNo, v.Tujuan, v.Tugas, v.VehicleType FROM hris_Travel_Group g WITH (UPDLOCK, HOLDLOCK) INNER JOIN hris_Travel_Group_Version v ON v.GroupCode = g.GroupCode WHERE g.GroupCode = @Code AND v.VersionNo = (SELECT MAX(VersionNo) FROM hris_Travel_Group_Version WHERE GroupCode = @Code) AND EXISTS (SELECT 1 FROM hris_Travel_Group_Member m WHERE m.GroupCode = g.GroupCode AND m.VersionNo = v.VersionNo AND m.NIP = @ActorNIP AND m.Status = 'ACTIVE')`);
+    const versionResult = await tx.request().input('Code', sql.VarChar, code).input('ActorNIP', sql.VarChar, actorNIP).query(`SELECT TOP 1 g.Status, v.VersionNo, v.ExitDate, v.ExitTime, v.Tujuan, v.Tugas, v.VehicleType FROM hris_Travel_Group g WITH (UPDLOCK, HOLDLOCK) INNER JOIN hris_Travel_Group_Version v ON v.GroupCode = g.GroupCode WHERE g.GroupCode = @Code AND v.VersionNo = (SELECT MAX(VersionNo) FROM hris_Travel_Group_Version WHERE GroupCode = @Code) AND EXISTS (SELECT 1 FROM hris_Travel_Group_Member m WHERE m.GroupCode = g.GroupCode AND m.VersionNo = v.VersionNo AND m.NIP = @ActorNIP AND m.Status = 'ACTIVE')`);
     const current = versionResult.recordset[0];
     if (!current || current.Status !== 'DRAFT') throw new Error('Group tidak dapat dikirim');
     const vehicleType = String(input.vehicleType || current.VehicleType || '').trim().toUpperCase();
@@ -268,16 +283,17 @@ async function sendGroupTravelReminder(groupId, actorNIP) {
   if (!match) return { status: 'not_found' }
   const code = match[1]
   const version = Number(match[2])
+  const reminderKey = groupReminderKey(code, version)
   const conn = await getConnection()
-  const result = await conn.request()
-    .input('Code', sql.VarChar, code)
-    .input('VersionNo', sql.Int, version)
-    .input('ActorNIP', sql.VarChar, actorNIP)
-    .query(`
-      SELECT v.Status AS VersionStatus, g.Status AS GroupStatus, v.ExitDate, v.ExitTime, v.Tujuan, v.Tugas,
-             m.NIP AS MemberNIP, e.Name AS MemberName, a.ApproverNIP, approver.Name AS ApproverName,
-             approver.Phone AS ApproverPhone
-      FROM hris_Travel_Group g
+  const transaction = new sql.Transaction(conn)
+  await transaction.begin()
+  try {
+    const lock = await transaction.request().input('Resource', sql.NVarChar, `travel-reminder:${reminderKey}`).query("DECLARE @r INT; EXEC @r = sp_getapplock @Resource=@Resource, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=30000; SELECT @r AS LockResult;")
+    if (lock.recordset[0].LockResult < 0) { await transaction.rollback(); return { status: 'cooldown', retryAt: new Date(Date.now() + 60000).toISOString() } }
+    const result = await transaction.request().input('Code', sql.VarChar, code).input('VersionNo', sql.Int, version).input('ActorNIP', sql.VarChar, actorNIP).query(`
+      SELECT v.Status AS VersionStatus, g.Status AS GroupStatus, v.ExitDate, v.ExitTime, v.Tujuan, v.Tugas, v.CreatedAt,
+             m.NIP AS MemberNIP, e.Name AS MemberName, a.ApproverNIP, approver.Name AS ApproverName, approver.Phone AS ApproverPhone
+      FROM hris_Travel_Group g WITH (UPDLOCK, HOLDLOCK)
       INNER JOIN hris_Travel_Group_Version v ON v.GroupCode = g.GroupCode AND v.VersionNo = @VersionNo
       INNER JOIN hris_Travel_Group_Member accessMember ON accessMember.GroupCode = g.GroupCode AND accessMember.VersionNo = v.VersionNo AND accessMember.NIP = @ActorNIP AND accessMember.Status = 'ACTIVE'
       INNER JOIN hris_Travel_Group_Member m ON m.GroupCode = g.GroupCode AND m.VersionNo = v.VersionNo AND m.Status = 'ACTIVE'
@@ -287,20 +303,29 @@ async function sendGroupTravelReminder(groupId, actorNIP) {
       WHERE g.GroupCode = @Code AND v.VersionNo = (SELECT MAX(VersionNo) FROM hris_Travel_Group_Version WHERE GroupCode = @Code)
       ORDER BY a.ApproverNIP, m.NIP
     `)
-  const rows = result.recordset
-  const first = rows[0]
-  if (!first) return { status: 'not_found' }
-  const approvers = [...new Map(rows.map((row) => [String(row.ApproverNIP || '').trim(), row])).values()].filter((row) => row.ApproverNIP)
-  if (!canSendGroupTravelReminder({ groupStatus: first.GroupStatus, versionStatus: first.VersionStatus, isMember: true, approverCount: approvers.length })) return { status: 'not_ready' }
-  const members = [...new Map(rows.map((row) => [String(row.MemberNIP || '').trim(), { name: row.MemberName || row.MemberNIP, nip: row.MemberNIP }])).values()]
-  for (const approver of approvers) {
-    const token = createVehicleApprovalToken('__ATASAN_QUEUE__', approver.ApproverNIP, Date.now(), 1)
-    const approvalLink = EMPLOYEE_PORTAL_URL ? `${EMPLOYEE_PORTAL_URL}/approval/atasan/queue/${encodeURIComponent(token)}` : ''
-    const text = formatTravelApprovalMessage({ approverName: approver.ApproverName || approver.ApproverNIP, members, tujuan: first.Tujuan, keperluan: first.Tugas, startDate: first.ExitDate, startTime: first.ExitTime, approvalLink })
-    const sent = await sendTravelWaToNIP(approver.ApproverNIP, text)
-    if (sent === false) return { status: 'send_failed' }
-  }
-  return { status: 'sent' }
+    const rows = result.recordset
+    const first = rows[0]
+    if (!first) { await transaction.rollback(); return { status: 'not_found' } }
+    const approvers = [...new Map(rows.map((row) => [String(row.ApproverNIP || '').trim(), row])).values()].filter((row) => row.ApproverNIP)
+    if (!canSendGroupTravelReminder({ groupStatus: first.GroupStatus, versionStatus: first.VersionStatus, isMember: true, approverCount: approvers.length })) { await transaction.rollback(); return { status: 'not_ready' } }
+    const cooldown = await transaction.request().input('ReminderKey', sql.VarChar, reminderKey).input('SubmittedAt', sql.DateTime2, first.CreatedAt).query(`
+      DECLARE @SubmittedAtUtc datetime2 = CONVERT(datetime2, SWITCHOFFSET(TODATETIMEOFFSET(@SubmittedAt, DATEPART(TZOFFSET, SYSDATETIMEOFFSET())), '+00:00'));
+      SELECT CASE WHEN DATEADD(minute, 15, CASE WHEN r.LastSentAtUtc > @SubmittedAtUtc THEN r.LastSentAtUtc ELSE @SubmittedAtUtc END) > SYSUTCDATETIME()
+        THEN DATEADD(minute, 15, CASE WHEN r.LastSentAtUtc > @SubmittedAtUtc THEN r.LastSentAtUtc ELSE @SubmittedAtUtc END) ELSE NULL END AS RetryAt
+      FROM (SELECT 1 AS n) x LEFT JOIN dbo.hris_Travel_Reminder r WITH (UPDLOCK, HOLDLOCK) ON r.ReminderKey = @ReminderKey
+    `)
+    if (cooldown.recordset[0].RetryAt) { const retryAt = new Date(cooldown.recordset[0].RetryAt).toISOString(); await transaction.rollback(); return { status: 'cooldown', retryAt } }
+    const members = [...new Map(rows.map((row) => [String(row.MemberNIP || '').trim(), { name: row.MemberName || row.MemberNIP, nip: row.MemberNIP }])).values()]
+    for (const approver of approvers) {
+      const token = createVehicleApprovalToken('__ATASAN_QUEUE__', approver.ApproverNIP, Date.now(), 1)
+      const approvalLink = EMPLOYEE_PORTAL_URL ? `${EMPLOYEE_PORTAL_URL}/approval/atasan/queue/${encodeURIComponent(token)}` : ''
+      const text = formatTravelApprovalMessage({ approverName: approver.ApproverName || approver.ApproverNIP, members, tujuan: first.Tujuan, keperluan: first.Tugas, startDate: first.ExitDate, startTime: first.ExitTime, approvalLink })
+      if (await sendTravelWaToNIP(approver.ApproverNIP, text) === false) { await transaction.rollback(); return { status: 'send_failed' } }
+    }
+    await transaction.request().input('ReminderKey', sql.VarChar, reminderKey).query(`MERGE dbo.hris_Travel_Reminder WITH (HOLDLOCK) AS target USING (SELECT @ReminderKey AS ReminderKey) AS source ON target.ReminderKey = source.ReminderKey WHEN MATCHED THEN UPDATE SET LastSentAtUtc = SYSUTCDATETIME() WHEN NOT MATCHED THEN INSERT (ReminderKey, LastSentAtUtc) VALUES (source.ReminderKey, SYSUTCDATETIME());`)
+    await transaction.commit()
+    return { status: 'sent' }
+  } catch (error) { await transaction.rollback(); throw error }
 }
 
 async function getGroupVehicleApprovals() {
@@ -353,9 +378,14 @@ async function getGroupVehicleApprovalByToken(code, version) {
 async function getMyGroups(actorNIP) {
   const conn = await getConnection();
   const result = await conn.request().input('NIP', sql.VarChar, actorNIP).query(`
-    SELECT g.GroupCode, g.Status, v.VersionNo, v.ExitDate, v.ExitTime, v.Tujuan, v.Tugas, v.QrToken, v.DepartureAt, v.VehicleType, v.VehiclePlate, v.DriverMode, v.DriverNIP, v.DriverName, v.AutoClosedAt
+    SELECT g.GroupCode, g.Status, v.VersionNo, v.CreatedAt, reminder.LastSentAtUtc,
+           CASE WHEN DATEADD(minute, 15, CASE WHEN reminder.LastSentAtUtc > submitted.SubmittedAtUtc THEN reminder.LastSentAtUtc ELSE submitted.SubmittedAtUtc END) > SYSUTCDATETIME()
+             THEN DATEDIFF_BIG(millisecond, SYSUTCDATETIME(), DATEADD(minute, 15, CASE WHEN reminder.LastSentAtUtc > submitted.SubmittedAtUtc THEN reminder.LastSentAtUtc ELSE submitted.SubmittedAtUtc END)) ELSE 0 END AS ReminderCooldownMs,
+           v.ExitDate, v.ExitTime, v.Tujuan, v.Tugas, v.QrToken, v.DepartureAt, v.VehicleType, v.VehiclePlate, v.DriverMode, v.DriverNIP, v.DriverName, v.AutoClosedAt
     FROM hris_Travel_Group g
     INNER JOIN hris_Travel_Group_Version v ON v.GroupCode = g.GroupCode AND v.VersionNo = (SELECT MAX(VersionNo) FROM hris_Travel_Group_Version WHERE GroupCode = g.GroupCode)
+    CROSS APPLY (SELECT CONVERT(datetime2, SWITCHOFFSET(TODATETIMEOFFSET(v.CreatedAt, DATEPART(TZOFFSET, SYSDATETIMEOFFSET())), '+00:00')) AS SubmittedAtUtc) submitted
+    LEFT JOIN hris_Travel_Reminder reminder ON reminder.ReminderKey = CONCAT('G.', g.GroupCode, '.', v.VersionNo)
     INNER JOIN hris_Travel_Group_Member m ON m.GroupCode = g.GroupCode AND m.VersionNo = v.VersionNo AND m.NIP = @NIP AND m.Status = 'ACTIVE'
     ORDER BY v.CreatedAt DESC
   `);
@@ -553,4 +583,4 @@ async function confirmJoin(code, actorNIP) {
   }
 }
 
-module.exports = { validateGroupMembers, groupApproverNips, groupStatusAfterApproval, groupApprovalTransition, groupVehicleTransition, canSendGroupTravelReminder, searchGroupEmployees, createGroup, autoCloseTravelGroups, getGroup, getMyGroups, getGroupQr, scanGroup, requestJoin, confirmJoin, addGroupMember, addDirectGroupMember, removeGroupMember, submitGroup, reviseGroup, getGroupApprovals, getGroupApprovalQueue, getGroupVehicleApprovals, getGroupVehicleApprovalByToken, sendGroupTravelReminder, approveGroup, approveGroupVehicle };
+module.exports = { validateGroupMembers, groupApproverNips, groupStatusAfterApproval, groupApprovalTransition, groupVehicleTransition, canSendGroupTravelReminder, groupReminderKey, cooldownRetryAt, cooldownRemainingMs, searchGroupEmployees, createGroup, autoCloseTravelGroups, getGroup, getMyGroups, getGroupQr, scanGroup, requestJoin, confirmJoin, addGroupMember, addDirectGroupMember, removeGroupMember, submitGroup, reviseGroup, getGroupApprovals, getGroupApprovalQueue, getGroupVehicleApprovals, getGroupVehicleApprovalByToken, sendGroupTravelReminder, approveGroup, approveGroupVehicle };

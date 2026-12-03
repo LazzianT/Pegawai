@@ -31,6 +31,16 @@ function plannedTravelDateTime(date, time) {
   return `${safeDate}${safeTime ? ` ${safeTime}` : ''}`;
 }
 
+function cooldownRemainingMs(lastSentAt, now = new Date()) {
+  const elapsed = new Date(now).getTime() - new Date(lastSentAt).getTime();
+  return Number.isFinite(elapsed) ? Math.max(0, 15 * 60 * 1000 - elapsed) : 0;
+}
+
+function reminderResult(lastSentAt, now = new Date()) {
+  const remainingMs = cooldownRemainingMs(lastSentAt, now);
+  return remainingMs ? { status: 'cooldown', retryAt: new Date(new Date(now).getTime() + remainingMs).toISOString() } : null;
+}
+
 function canSendTravelReminder({ status, isActive, currentLevel, approvalStatus, approverNIP }) {
   return String(status || '').trim().toLowerCase() === 'pending'
     && Boolean(isActive)
@@ -224,10 +234,14 @@ async function getMyTravels(NIP) {
   const result = await conn.request()
     .input('NIP', sql.VarChar, NIP)
     .query(`
-      SELECT t.Id, t.NIP, t.StartDate, t.EndDate, t.StartTime, t.EndTime, t.Tujuan, t.Keperluan, t.VehicleType, t.VehiclePlate, t.DriverMode, t.DriverNIP, t.DriverName, t.[Status], t.CurrentLevel, t.AutoClosedAt, t.InpDate,
+      SELECT t.Id, t.NIP, t.StartDate, t.EndDate, t.StartTime, t.EndTime, t.Tujuan, t.Keperluan, t.VehicleType, t.VehiclePlate, t.DriverMode, t.DriverNIP, t.DriverName, t.[Status], t.CurrentLevel, t.AutoClosedAt, t.InpDate, reminder.LastSentAtUtc,
+             CASE WHEN DATEADD(minute, 15, CASE WHEN reminder.LastSentAtUtc > submitted.SubmittedAtUtc THEN reminder.LastSentAtUtc ELSE submitted.SubmittedAtUtc END) > SYSUTCDATETIME()
+               THEN DATEDIFF_BIG(millisecond, SYSUTCDATETIME(), DATEADD(minute, 15, CASE WHEN reminder.LastSentAtUtc > submitted.SubmittedAtUtc THEN reminder.LastSentAtUtc ELSE submitted.SubmittedAtUtc END)) ELSE 0 END AS ReminderCooldownMs,
              cp.DepartureTime, cp.ReturnedDate AS CheckpointReturnedDate, cp.ReturnedTime AS CheckpointReturnedTime,
              CASE WHEN t.[Status] = 'APPROVED' AND ta.StatusId = 3 THEN ta.Remark ELSE NULL END AS QrTokenRemark
       FROM hris_Travel t
+      CROSS APPLY (SELECT CONVERT(datetime2, SWITCHOFFSET(TODATETIMEOFFSET(t.InpDate, DATEPART(TZOFFSET, SYSDATETIMEOFFSET())), '+00:00')) AS SubmittedAtUtc) submitted
+      LEFT JOIN hris_Travel_Reminder reminder ON reminder.ReminderKey = t.Id
       LEFT JOIN hris_Travel_Approval ta ON ta.TravelId = t.Id AND ta.[Level] = 3
       OUTER APPLY (
         SELECT TOP 1 DepartureTime, ReturnedDate, ReturnedTime
@@ -734,37 +748,43 @@ async function returnTravel(travelId, NIP) {
 
 async function sendTravelReminder(travelId, ownerNIP) {
   const conn = await getConnection();
-  const result = await conn.request()
-    .input('TravelId', sql.VarChar, travelId)
-    .input('OwnerNIP', sql.VarChar, ownerNIP)
-    .query(`
-      SELECT TOP 1 t.Id, t.NIP, t.StartDate, t.StartTime, t.Tujuan, t.Keperluan, t.VehicleType, t.DriverMode, t.DriverNIP, t.DriverName,
-             t.[Status], t.IsActive, t.CurrentLevel, ta.StatusId AS ApprovalStatus, ta.NIP AS ApproverNIP,
-             e.Name AS PemohonName, approver.Name AS ApproverName, approver.Phone AS ApproverPhone
-      FROM hris_Travel t
-      INNER JOIN hris_Travel_Approval ta ON ta.TravelId = t.Id AND ta.[Level] = t.CurrentLevel
-      LEFT JOIN hris_Employee e ON e.NIP = t.NIP
-      LEFT JOIN hris_Employee approver ON approver.NIP = ta.NIP
-      WHERE t.Id = @TravelId AND t.NIP = @OwnerNIP
+  const transaction = new sql.Transaction(conn);
+  await transaction.begin();
+  try {
+    const result = await transaction.request()
+      .input('TravelId', sql.VarChar, travelId)
+      .input('OwnerNIP', sql.VarChar, ownerNIP)
+      .query(`
+        SELECT TOP 1 t.Id, t.NIP, t.StartDate, t.StartTime, t.Tujuan, t.Keperluan, t.VehicleType, t.DriverMode, t.DriverNIP, t.DriverName,
+               t.[Status], t.IsActive, t.CurrentLevel, t.InpDate, ta.StatusId AS ApprovalStatus, ta.NIP AS ApproverNIP,
+               e.Name AS PemohonName, approver.Name AS ApproverName, approver.Phone AS ApproverPhone
+        FROM hris_Travel t WITH (UPDLOCK, HOLDLOCK)
+        INNER JOIN hris_Travel_Approval ta ON ta.TravelId = t.Id AND ta.[Level] = t.CurrentLevel
+        LEFT JOIN hris_Employee e ON e.NIP = t.NIP
+        LEFT JOIN hris_Employee approver ON approver.NIP = ta.NIP
+        WHERE t.Id = @TravelId AND t.NIP = @OwnerNIP
+      `);
+    const row = result.recordset[0];
+    if (!row) { await transaction.rollback(); return { status: 'not_found' }; }
+    if (!canSendTravelReminder(row)) { await transaction.rollback(); return { status: 'not_ready' }; }
+    const lock = await transaction.request().input('Resource', sql.NVarChar, `travel-reminder:${travelId}`).query("DECLARE @r INT; EXEC @r = sp_getapplock @Resource=@Resource, @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=30000; SELECT @r AS LockResult;");
+    if (lock.recordset[0].LockResult < 0) { await transaction.rollback(); return { status: 'cooldown', retryAt: new Date(Date.now() + 1000).toISOString() }; }
+    const cooldown = await transaction.request().input('ReminderKey', sql.VarChar, travelId).input('SubmittedAt', sql.DateTime2, row.InpDate).query(`
+      DECLARE @SubmittedAtUtc datetime2 = CONVERT(datetime2, SWITCHOFFSET(TODATETIMEOFFSET(@SubmittedAt, DATEPART(TZOFFSET, SYSDATETIMEOFFSET())), '+00:00'));
+      SELECT CASE WHEN DATEADD(minute, 15, CASE WHEN r.LastSentAtUtc > @SubmittedAtUtc THEN r.LastSentAtUtc ELSE @SubmittedAtUtc END) > SYSUTCDATETIME()
+        THEN DATEADD(minute, 15, CASE WHEN r.LastSentAtUtc > @SubmittedAtUtc THEN r.LastSentAtUtc ELSE @SubmittedAtUtc END) ELSE NULL END AS RetryAt,
+        r.LastSentAtUtc
+      FROM (SELECT 1 AS n) x LEFT JOIN dbo.hris_Travel_Reminder r WITH (UPDLOCK, HOLDLOCK) ON r.ReminderKey = @ReminderKey
     `);
-  const row = result.recordset[0];
-  if (!row) return { status: 'not_found' };
-  if (!canSendTravelReminder(row)) return { status: 'not_ready' };
-  const approvalToken = createVehicleApprovalToken('__ATASAN_QUEUE__', row.ApproverNIP, Date.now(), 1);
-  const approvalLink = EMPLOYEE_PORTAL_URL ? `${EMPLOYEE_PORTAL_URL}/approval/atasan/queue/${encodeURIComponent(approvalToken)}` : '';
-  const text = formatTravelApprovalMessage({
-    approverName: row.ApproverName || row.ApproverNIP,
-    members: [{ name: row.PemohonName || row.NIP, nip: row.NIP }],
-    tujuan: row.Tujuan,
-    keperluan: row.Keperluan,
-    vehicle: row.VehicleType,
-    startDate: row.StartDate,
-    startTime: row.StartTime,
-    driver: row.DriverMode === 'SELF' ? row.DriverNIP : row.DriverName,
-    approvalLink,
-  });
-  if (!await sendWa({ no: row.ApproverPhone, text })) return { status: 'send_failed' };
-  return { status: 'sent' };
+    if (cooldown.recordset[0].RetryAt) { const retryAt = new Date(cooldown.recordset[0].RetryAt).toISOString(); await transaction.rollback(); return { status: 'cooldown', retryAt }; }
+    const approvalToken = createVehicleApprovalToken('__ATASAN_QUEUE__', row.ApproverNIP, Date.now(), 1);
+    const approvalLink = EMPLOYEE_PORTAL_URL ? `${EMPLOYEE_PORTAL_URL}/approval/atasan/queue/${encodeURIComponent(approvalToken)}` : '';
+    const text = formatTravelApprovalMessage({ approverName: row.ApproverName || row.ApproverNIP, members: [{ name: row.PemohonName || row.NIP, nip: row.NIP }], tujuan: row.Tujuan, keperluan: row.Keperluan, vehicle: row.VehicleType, startDate: row.StartDate, startTime: row.StartTime, driver: row.DriverMode === 'SELF' ? row.DriverNIP : row.DriverName, approvalLink });
+    if (!await sendWa({ no: row.ApproverPhone, text })) { await transaction.rollback(); return { status: 'send_failed' }; }
+    await transaction.request().input('ReminderKey', sql.VarChar, travelId).query(`MERGE dbo.hris_Travel_Reminder WITH (HOLDLOCK) AS target USING (SELECT @ReminderKey AS ReminderKey) AS source ON target.ReminderKey = source.ReminderKey WHEN MATCHED THEN UPDATE SET LastSentAtUtc = SYSUTCDATETIME() WHEN NOT MATCHED THEN INSERT (ReminderKey, LastSentAtUtc) VALUES (source.ReminderKey, SYSUTCDATETIME());`);
+    await transaction.commit();
+    return { status: 'sent' };
+  } catch (error) { await transaction.rollback(); throw error; }
 }
 
 async function getActiveTravels(NIP) {
@@ -782,4 +802,4 @@ async function getActiveTravels(NIP) {
   return result.recordset;
 }
 
-module.exports = { detectRole, submitTravel, autoCloseTravels, getTravelReport, getMyTravels, getTravelApprovals, getTravelQr, getQrToken, scanTravel, getVehicleApprovals, getVehicleApproval, getVehicleApprovalQueueByToken, approveVehicle, approveVehicleByQueueToken, getActiveTravels, getWebApproverNIP, getTravelApprovalByToken, getTravelApprovalQueueByToken, approveTravelByToken, approveTravelByQueueToken, approveTravel, returnTravel, sendTravelReminder, syncVehicleApprovalTokens, plannedTravelDateTime, canSendTravelReminder, isTravelQrAvailable, isTravelQrReadable };
+module.exports = { detectRole, submitTravel, autoCloseTravels, getTravelReport, getMyTravels, getTravelApprovals, getTravelQr, getQrToken, scanTravel, getVehicleApprovals, getVehicleApproval, getVehicleApprovalQueueByToken, approveVehicle, approveVehicleByQueueToken, getActiveTravels, getWebApproverNIP, getTravelApprovalByToken, getTravelApprovalQueueByToken, approveTravelByToken, approveTravelByQueueToken, approveTravel, returnTravel, sendTravelReminder, syncVehicleApprovalTokens, plannedTravelDateTime, canSendTravelReminder, cooldownRemainingMs, isTravelQrAvailable, isTravelQrReadable };

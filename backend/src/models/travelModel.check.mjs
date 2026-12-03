@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { syncVehicleApprovalTokens, plannedTravelDateTime, isTravelQrAvailable, isTravelQrReadable, autoCloseTravels, canSendTravelReminder } from './travelModel.js';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { syncVehicleApprovalTokens, plannedTravelDateTime, isTravelQrAvailable, isTravelQrReadable, autoCloseTravels, canSendTravelReminder, cooldownRemainingMs } = require('./travelModel.js');
 
 const valid = 'abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdef';
 const tokens = [{ nip: '1', token: 'a', statusId: 1 }, { nip: '2', token: 'b', statusId: 1 }, { nip: '3', token: 'c', statusId: 1 }];
@@ -19,11 +21,19 @@ assert.equal(isTravelQrAvailable({ EndDate: null, CheckpointReturnedDate: '2026-
 assert.equal(isTravelQrReadable({ EndDate: null, CheckpointReturnedDate: null, Remark: JSON.stringify({ qrToken: valid, departureAt: '2026-11-03T07:30:00.000Z' }) }, valid), true);
 assert.equal(typeof autoCloseTravels, 'function');
 assert.equal(canSendTravelReminder({ status: 'pending', isActive: 1, currentLevel: 1, approvalStatus: 1, approverNIP: '5743' }), true);
+assert.equal(cooldownRemainingMs('2026-12-03T12:00:00Z', '2026-12-03T12:14:59Z'), 1000);
+assert.equal(cooldownRemainingMs('2026-12-03T12:00:00Z', '2026-12-03T12:15:00Z'), 0);
+assert.equal(cooldownRemainingMs('bad-date', '2026-12-03T12:00:00Z'), 0);
+assert.equal(cooldownRemainingMs(null, '2026-12-03T12:00:00Z'), 0);
 assert.equal(canSendTravelReminder({ status: 'approved', isActive: 1, currentLevel: 1, approvalStatus: 1, approverNIP: '5743' }), false);
 assert.equal(canSendTravelReminder({ status: 'pending', isActive: 0, currentLevel: 1, approvalStatus: 1, approverNIP: '5743' }), false);
 assert.equal(canSendTravelReminder({ status: 'pending', isActive: 1, currentLevel: 1, approvalStatus: 3, approverNIP: '5743' }), false);
 assert.equal(canSendTravelReminder({ status: 'pending', isActive: 1, currentLevel: 1, approvalStatus: 1, approverNIP: '' }), false);
 const travelModelSource = readFileSync(new URL('./travelModel.js', import.meta.url), 'utf8');
+assert.match(travelModelSource, /sp_getapplock/);
+assert.match(travelModelSource, /MERGE dbo\.hris_Travel_Reminder/);
+assert.match(travelModelSource, /AS ReminderCooldownMs/);
+assert.match(travelModelSource, /WITH \(UPDLOCK, HOLDLOCK\)[\s\S]*InpDate/);
 const reportQuery = travelModelSource.slice(travelModelSource.indexOf('async function getTravelReport'), travelModelSource.indexOf('async function getMyTravels'));
 assert.doesNotMatch(reportQuery, /WHERE t\.\[Status\] = 'APPROVED'/);
 assert.doesNotMatch(reportQuery, /g\.Status = 'APPROVED' AND v\.Status = 'APPROVED'/);
