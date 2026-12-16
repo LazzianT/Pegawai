@@ -56,19 +56,17 @@ async function getTransactionsHandler(req, res) {
 async function getAtasanHandler(req, res) {
   try {
     const rows = await getTopLevel(req.user.id);
-    const seen = new Map();
-    for (const r of rows) {
+    const data = rows.map((r) => {
       const jobSeq = r.JobSeq != null ? String(r.JobSeq).trim() : '';
-      if (seen.has(jobSeq)) continue;
-      seen.set(jobSeq, {
+      return {
         nip: r.NIP,
         name: (r.Name || '').trim(),
         departID: r.DepartID,
         departemen: (r.NamaDepartemen || '').trim(),
         jobSeq: jobSeq || null,
-      });
-    }
-    res.json({ data: Array.from(seen.values()) });
+      };
+    });
+    res.json({ data });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
