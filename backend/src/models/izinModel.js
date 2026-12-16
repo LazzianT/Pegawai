@@ -237,6 +237,27 @@ async function getApprovalIzinList(NIP, statusFilter, search) {
   return result.recordset;
 }
 
+async function getIzinReport(startDate, endDate) {
+  const conn = await getConnection();
+  const result = await conn.request()
+    .input('StartDate', sql.Date, startDate)
+    .input('EndDate', sql.Date, endDate)
+    .query(`
+      SELECT b.NIP AS nip, e.Name AS nama, d.NamaDepartemen AS departemen, b.SubGroup AS jenis,
+             CONVERT(date, b.ProposeStartDate) AS tanggalMulai, CONVERT(time(0), b.ProposeStartTime) AS jamMulai,
+             CONVERT(date, b.ProposeEndDate) AS tanggalSelesai, CONVERT(time(0), b.ProposeEndTime) AS jamSelesai,
+             b.Description AS alasan
+      FROM vw_hris_Permit_Transaction b
+      LEFT JOIN BMC.dbo.hris_Employee e ON e.NIP = b.NIP
+      LEFT JOIN BMC.dbo.MASCOSTCENTER d ON d.DepartID = e.DepartID
+      WHERE LEFT(b.Id, 1) = 'I'
+        AND EXISTS (SELECT 1 FROM hris_Approval a WHERE a.Id = b.Id AND a.StatusId = 3)
+        AND b.ProposeStartDate >= @StartDate AND b.ProposeStartDate < DATEADD(day, 1, @EndDate)
+      ORDER BY b.ProposeStartDate, e.Name
+    `);
+  return result.recordset;
+}
+
 async function approveIzin(Id, action) {
   const conn = await getConnection();
 
@@ -310,4 +331,4 @@ async function approveIzin(Id, action) {
   return { success: OK };
 }
 
-module.exports = { getPermitTransactions, getPermitSubGroups, submitIzin, getApprovalIzinList, approveIzin };
+module.exports = { getPermitTransactions, getPermitSubGroups, submitIzin, getApprovalIzinList, approveIzin, getIzinReport };

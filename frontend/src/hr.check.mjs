@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { addWorkingDays, approvalStatus, buildCutiPayload, buildIzinPayload, buildTravelGroupPayload, buildTravelPayload, buildTravelReportExportRows, travelReportFileName, canShowTravelQr, dateRange, filterTravelApprovals, filterVehicleApprovals, formatDateInput, canAccessTravelReport, canSeeMealAllowance, mapTravelReportRow, formatPersonName, formatTimeInput, formatScanTime, groupStatusLabel, greeting, pageFromPath, pagePath, qrTravelCopy, qrTravelStatus, travelApprovalFromPath, travelQrFromPath, validateCutiForm, validateIzinForm, validateLogin, validateTravelForm, validateTravelGroupForm, vehicleLabel } from './hr.js'
+import { addWorkingDays, approvalStatus, buildCutiPayload, buildIzinPayload, buildTravelGroupPayload, buildTravelPayload, buildTravelReportExportRows, travelReportFileName, canShowTravelQr, dateRange, filterTravelApprovals, filterVehicleApprovals, formatDateInput, canAccessTravelReport, canSeeMealAllowance, canAccessIzinReport, mapIzinReportRow, buildIzinReportExportRows, izinReportFileName, mapTravelReportRow, formatPersonName, formatTimeInput, formatScanTime, groupStatusLabel, greeting, pageFromPath, pagePath, qrTravelCopy, qrTravelStatus, travelApprovalFromPath, travelQrFromPath, validateCutiForm, validateIzinForm, validateLogin, validateTravelForm, validateTravelGroupForm, vehicleLabel } from './hr.js'
 import { sha1 } from './services/api.js'
 
 assert.equal(await sha1('abc'), 'a9993e364706816aba3e25717850c26c9cd0d89d')
@@ -176,4 +176,12 @@ assert.match(vehicleApprovalLinkPage, /driverMode: \['OFFICE', 'MOTOR'\]\.includ
 assert.match(vehicleApprovalLinkPage, /driverName: \['OFFICE', 'MOTOR'\]\.includes\(selection\.type\) \? String\(selection\.driverName \|\| ''\)\.trim\(\) : ''/)
 assert.deepEqual(buildTravelPayload({ exitDate: '2026-01-01', exitTime: '08:00', tujuan: 'Kantor', tugas: '', atasanNIP: '123', vehicleType: 'OFFICE', driverMode: 'DRIVER', vehiclePlate: ' B 2405 KRM ' }).driverMode, 'DRIVER')
 assert.deepEqual(buildTravelPayload({ exitDate: '2026-01-01', exitTime: '08:00', tujuan: 'Kantor', tugas: '', atasanNIP: '123', vehicleType: 'ONLINE', vehiclePlate: 'B 1234 ABC' }).driverMode, '')
+assert.equal(canAccessIzinReport('0300'), true)
+assert.equal(canAccessIzinReport('0400'), false)
+assert.equal(pagePath('Report Izin'), '/report-izin')
+assert.equal(pageFromPath('/report-izin'), 'Report Izin')
+assert.deepEqual(mapIzinReportRow({ tanggalMulai: '2026-11-23', jamMulai: '1970-01-01T08:30:00.000Z', tanggalSelesai: null, jamSelesai: null, jenis: 'Sakit', alasan: '' }), { tanggalMulai: '2026-11-23', jamMulai: '08:30', tanggalSelesai: '—', jamSelesai: '—', jenis: 'Sakit', alasan: '—' })
+assert.deepEqual(buildIzinReportExportRows([{ nip: '123', nama: 'Ayu', departemen: 'HC', jenis: 'Sakit', tanggalMulai: '2026-11-23', jamMulai: '08:30', tanggalSelesai: '2026-11-23', jamSelesai: '12:00', alasan: 'Demam' }]), [{ NIP: '123', Nama: 'Ayu', Departemen: 'HC', 'Jenis Izin': 'Sakit', 'Tanggal Mulai': '2026-11-23', 'Jam Mulai': '08:30', 'Tanggal Selesai': '2026-11-23', 'Jam Selesai': '12:00', Alasan: 'Demam' }])
+assert.equal(izinReportFileName('2026-10-01', '2026-10-31'), 'report-izin-2026-10-01-2026-10-31.xlsx')
+assert.match(readFileSync(new URL('./pages/DashboardPage.jsx', import.meta.url), 'utf8'), /active === 'Report Izin' && !canAccessIzinReport\(user\?\.departID\)/)
 console.log('hr self-check passed')

@@ -151,6 +151,35 @@ export function canAccessTravelReport(departID) { return ['0300', '0400'].includ
 
 export function canSeeMealAllowance(departID) { return String(departID || '').trim() === '0300' }
 
+export function canAccessIzinReport(departID) { return String(departID || '').trim() === '0300' }
+
+export function formatClock(value) {
+  if (!value) return '—'
+  const text = String(value)
+  const time = text.match(/(?:T|^)(\d{2}):(\d{2})/)
+  return time ? `${time[1]}:${time[2]}` : text.slice(0, 5)
+}
+
+export function mapIzinReportRow(row) {
+  return { ...row, tanggalMulai: row?.tanggalMulai || '—', jamMulai: formatClock(row?.jamMulai), tanggalSelesai: row?.tanggalSelesai || '—', jamSelesai: formatClock(row?.jamSelesai), jenis: row?.jenis || '—', alasan: row?.alasan || '—' }
+}
+
+export function buildIzinReportExportRows(rows) {
+  return rows.map((row) => ({
+    NIP: row.nip,
+    Nama: row.nama,
+    Departemen: row.departemen || '—',
+    'Jenis Izin': row.jenis || '—',
+    'Tanggal Mulai': row.tanggalMulai,
+    'Jam Mulai': row.jamMulai,
+    'Tanggal Selesai': row.tanggalSelesai,
+    'Jam Selesai': row.jamSelesai,
+    Alasan: row.alasan || '—',
+  }))
+}
+
+export function izinReportFileName(startDate, endDate) { return `report-izin-${startDate}-${endDate}.xlsx` }
+
 const DEFAULT_RETURN_TIME = '16:35'
 const MEAL_DEPART_BEFORE_MINUTES = 11 * 60 + 40
 const MEAL_RETURN_AFTER_MINUTES = 12 * 60 + 20
@@ -180,7 +209,7 @@ export function mapTravelReportRow(row) {
   return { ...row, tanggalBerangkat, jamBerangkat, tanggalKembali: row?.tanggalKembali || tanggalBerangkat, jamKembali, uangMakan: mealAllowanceLabel(jamBerangkat, jamKembali) }
 }
 
-const PAGE_ROUTES = { 'Report Tugas Luar': '/report-tugas-luar', Dashboard: '/dashboard', Cuti: '/cuti', Izin: '/izin', 'Cuti Khusus': '/cuti-khusus', 'Tugas Luar': '/tugas-luar', 'Approval Kendaraan': '/approval/kendaraan', 'Approval Group': '/approval/group', 'My Profile': '/profile' }
+const PAGE_ROUTES = { 'Report Tugas Luar': '/report-tugas-luar', 'Report Izin': '/report-izin', Dashboard: '/dashboard', Cuti: '/cuti', Izin: '/izin', 'Cuti Khusus': '/cuti-khusus', 'Tugas Luar': '/tugas-luar', 'Approval Kendaraan': '/approval/kendaraan', 'Approval Group': '/approval/group', 'My Profile': '/profile' }
 
 export function pagePath(type) { return PAGE_ROUTES[type] || PAGE_ROUTES.Dashboard }
 

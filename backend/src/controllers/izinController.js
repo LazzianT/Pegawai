@@ -1,4 +1,25 @@
-const { getPermitTransactions, getPermitSubGroups, submitIzin, getApprovalIzinList, approveIzin } = require('../models/izinModel');
+const { getPermitTransactions, getPermitSubGroups, submitIzin, getApprovalIzinList, approveIzin, getIzinReport } = require('../models/izinModel');
+const { getConnection, sql } = require('../config/db');
+const { validateTravelReportRange } = require('./travelController');
+
+function canAccessIzinReport(departID) {
+  return String(departID || '').trim() === '0300';
+}
+
+async function getIzinReportHandler(req, res) {
+  const startDate = String(req.query?.startDate || '').trim();
+  const endDate = String(req.query?.endDate || '').trim();
+  const dateError = validateTravelReportRange(startDate, endDate);
+  if (dateError) return res.status(400).json({ error: dateError });
+  try {
+    const conn = await getConnection();
+    const employee = await conn.request()
+      .input('NIP', sql.VarChar, String(req.user.id).trim())
+      .query('SELECT DepartID FROM BMC.dbo.hris_Employee WHERE NIP = @NIP');
+    if (!canAccessIzinReport(employee.recordset[0]?.DepartID)) return res.status(403).json({ error: 'Akses report izin tidak diizinkan' });
+    res.json({ data: await getIzinReport(startDate, endDate) });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+}
 
 function toISODate(value) {
   if (value == null || value === '') return null;
@@ -146,4 +167,4 @@ async function approveIzinHandler(req, res) {
   }
 }
 
-module.exports = { getTransactionsHandler, getKeperluanHandler, submitIzinHandler, getApprovalIzinHandler, approveIzinHandler };
+module.exports = { getTransactionsHandler, getKeperluanHandler, submitIzinHandler, getApprovalIzinHandler, approveIzinHandler, getIzinReportHandler, canAccessIzinReport };
