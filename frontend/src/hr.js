@@ -53,7 +53,7 @@ export function filterTravelApprovals(rows, tab = 'pending') {
   return tab === 'all' ? items : items.filter((item) => approvalStatus(item.statusId) === tab)
 }
 
-export function buildTravelReportExportRows(rows) {
+export function buildTravelReportExportRows(rows, includeMeal = false) {
   return rows.map((row) => ({
     NIP: row.nip,
     Nama: row.nama,
@@ -63,6 +63,7 @@ export function buildTravelReportExportRows(rows) {
     'Jam Berangkat': row.jamBerangkat,
     'Tanggal Kembali': row.tanggalKembali,
     'Jam Kembali': row.jamKembali,
+    ...(includeMeal ? { 'Uang Makan': row.uangMakan } : {}),
   }))
 }
 
@@ -148,6 +149,24 @@ export function monthKey(value) { return String(value || '').slice(0, 7) }
 
 export function canAccessTravelReport(departID) { return ['0300', '0400'].includes(String(departID || '').trim()) }
 
+export function canSeeMealAllowance(departID) { return String(departID || '').trim() === '0300' }
+
+const DEFAULT_RETURN_TIME = '16:35'
+const MEAL_DEPART_BEFORE_MINUTES = 11 * 60 + 40
+const MEAL_RETURN_AFTER_MINUTES = 12 * 60 + 20
+
+function clockMinutes(value) {
+  const match = String(value || '').match(/^(\d{2}):(\d{2})$/)
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null
+}
+
+export function mealAllowanceLabel(departTime, returnTime) {
+  const depart = clockMinutes(departTime)
+  const back = clockMinutes(returnTime)
+  const eligible = depart !== null && back !== null && depart < MEAL_DEPART_BEFORE_MINUTES && back > MEAL_RETURN_AFTER_MINUTES
+  return eligible ? 'Dapat' : 'Tidak Dapat'
+}
+
 export function mapTravelReportRow(row) {
   const formatTime = (value) => {
     if (!value) return '—'
@@ -155,7 +174,10 @@ export function mapTravelReportRow(row) {
     const time = text.match(/(?:T|^)(\d{2}):(\d{2})/)
     return time ? `${time[1]}:${time[2]}` : text.slice(0, 5)
   }
-  return { ...row, tanggalBerangkat: row?.tanggalBerangkat || '—', jamBerangkat: formatTime(row?.jamBerangkat), tanggalKembali: row?.tanggalKembali || '—', jamKembali: formatTime(row?.jamKembali) }
+  const jamBerangkat = formatTime(row?.jamBerangkat)
+  const jamKembali = row?.jamKembali ? formatTime(row.jamKembali) : DEFAULT_RETURN_TIME
+  const tanggalBerangkat = row?.tanggalBerangkat || '—'
+  return { ...row, tanggalBerangkat, jamBerangkat, tanggalKembali: row?.tanggalKembali || tanggalBerangkat, jamKembali, uangMakan: mealAllowanceLabel(jamBerangkat, jamKembali) }
 }
 
 const PAGE_ROUTES = { 'Report Tugas Luar': '/report-tugas-luar', Dashboard: '/dashboard', Cuti: '/cuti', Izin: '/izin', 'Cuti Khusus': '/cuti-khusus', 'Tugas Luar': '/tugas-luar', 'Approval Kendaraan': '/approval/kendaraan', 'Approval Group': '/approval/group', 'My Profile': '/profile' }

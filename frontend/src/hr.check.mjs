@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { addWorkingDays, approvalStatus, buildCutiPayload, buildIzinPayload, buildTravelGroupPayload, buildTravelPayload, buildTravelReportExportRows, travelReportFileName, canShowTravelQr, dateRange, filterTravelApprovals, filterVehicleApprovals, formatDateInput, canAccessTravelReport, mapTravelReportRow, formatPersonName, formatTimeInput, formatScanTime, groupStatusLabel, greeting, pageFromPath, pagePath, qrTravelCopy, qrTravelStatus, travelApprovalFromPath, travelQrFromPath, validateCutiForm, validateIzinForm, validateLogin, validateTravelForm, validateTravelGroupForm, vehicleLabel } from './hr.js'
+import { addWorkingDays, approvalStatus, buildCutiPayload, buildIzinPayload, buildTravelGroupPayload, buildTravelPayload, buildTravelReportExportRows, travelReportFileName, canShowTravelQr, dateRange, filterTravelApprovals, filterVehicleApprovals, formatDateInput, canAccessTravelReport, canSeeMealAllowance, mapTravelReportRow, formatPersonName, formatTimeInput, formatScanTime, groupStatusLabel, greeting, pageFromPath, pagePath, qrTravelCopy, qrTravelStatus, travelApprovalFromPath, travelQrFromPath, validateCutiForm, validateIzinForm, validateLogin, validateTravelForm, validateTravelGroupForm, vehicleLabel } from './hr.js'
 import { sha1 } from './services/api.js'
 
 assert.equal(await sha1('abc'), 'a9993e364706816aba3e25717850c26c9cd0d89d')
@@ -80,9 +80,20 @@ assert.match(readFileSync(new URL('./App.jsx', import.meta.url), 'utf8'), /api\(
 assert.match(readFileSync(new URL('./pages/DashboardPage.jsx', import.meta.url), 'utf8'), /active === 'Report Tugas Luar' && !canAccessTravelReport\(user\?\.departID\) \? <div className="dashboard-alert" role="alert">Akses report tidak diizinkan<\/div>/)
 assert.match(readFileSync(new URL('../../backend/src/controllers/userController.js', import.meta.url), 'utf8'), /departID: String\(user\.DepartID/)
 assert.match(readFileSync(new URL('../../backend/src/models/userModel.js', import.meta.url), 'utf8'), /a\.DepartID, c\.Jobtitle/)
-assert.deepEqual(mapTravelReportRow({ nomorKendaraan: 'B 1234 ABC', tanggalBerangkat: '2026-11-23', jamBerangkat: '08:00:00', tanggalKembali: null, jamKembali: null }), { nomorKendaraan: 'B 1234 ABC', tanggalBerangkat: '2026-11-23', jamBerangkat: '08:00', tanggalKembali: '—', jamKembali: '—' })
+assert.deepEqual(mapTravelReportRow({ nomorKendaraan: 'B 1234 ABC', tanggalBerangkat: '2026-11-23', jamBerangkat: '08:00:00', tanggalKembali: null, jamKembali: null }), { nomorKendaraan: 'B 1234 ABC', tanggalBerangkat: '2026-11-23', jamBerangkat: '08:00', tanggalKembali: '2026-11-23', jamKembali: '16:35', uangMakan: 'Dapat' })
+assert.equal(mapTravelReportRow({ tanggalBerangkat: '2026-11-23', jamBerangkat: '12:00:00', jamKembali: '13:00:00' }).uangMakan, 'Tidak Dapat')
+assert.equal(mapTravelReportRow({ jamBerangkat: '11:30:00', jamKembali: '12:20:00' }).uangMakan, 'Tidak Dapat')
+assert.equal(mapTravelReportRow({ jamBerangkat: '11:30:00', jamKembali: '12:21:00' }).uangMakan, 'Dapat')
+assert.equal(mapTravelReportRow({ jamBerangkat: '11:40:00', jamKembali: null }).uangMakan, 'Tidak Dapat')
+assert.equal(mapTravelReportRow({ jamBerangkat: '—', jamKembali: null }).uangMakan, 'Tidak Dapat')
 assert.equal(mapTravelReportRow({ jamBerangkat: '1970-01-01T08:30:00.000Z' }).jamBerangkat, '08:30')
-assert.deepEqual(buildTravelReportExportRows([{ nip: '123', nama: 'Ayu', departemen: 'HC', nomorKendaraan: 'B 1234 ABC', tanggalBerangkat: '23 Nov 2026', jamBerangkat: '08:00', tanggalKembali: '—', jamKembali: '—' }]), [{ NIP: '123', Nama: 'Ayu', Departemen: 'HC', 'Nomor Kendaraan': 'B 1234 ABC', 'Tanggal Berangkat': '23 Nov 2026', 'Jam Berangkat': '08:00', 'Tanggal Kembali': '—', 'Jam Kembali': '—' }])
+assert.deepEqual(buildTravelReportExportRows([{ nip: '123', nama: 'Ayu', departemen: 'HC', nomorKendaraan: 'B 1234 ABC', tanggalBerangkat: '23 Nov 2026', jamBerangkat: '08:00', tanggalKembali: '—', jamKembali: '—', uangMakan: 'Dapat' }], true), [{ NIP: '123', Nama: 'Ayu', Departemen: 'HC', 'Nomor Kendaraan': 'B 1234 ABC', 'Tanggal Berangkat': '23 Nov 2026', 'Jam Berangkat': '08:00', 'Tanggal Kembali': '—', 'Jam Kembali': '—', 'Uang Makan': 'Dapat' }])
+assert.equal(canSeeMealAllowance('0300'), true)
+assert.equal(canSeeMealAllowance('0400'), false)
+assert.equal(canSeeMealAllowance(''), false)
+assert.equal('Uang Makan' in buildTravelReportExportRows([{ nip: '123', nama: 'Ayu', uangMakan: 'Dapat' }])[0], false)
+assert.match(readFileSync(new URL('./pages/TravelReportPage.jsx', import.meta.url), 'utf8'), /\{showMeal && <th>Uang Makan<\/th>\}/)
+assert.match(readFileSync(new URL('./pages/DashboardPage.jsx', import.meta.url), 'utf8'), /<TravelReportPage token=\{token\} departID=\{user\?\.departID\} \/>/)
 assert.equal(travelReportFileName('2026-10-01', '2026-10-31'), 'report-tugas-luar-2026-10-01-2026-10-31.xlsx')
 const travelReportPage = readFileSync(new URL('./pages/TravelReportPage.jsx', import.meta.url), 'utf8')
 assert.match(travelReportPage, /Tanggal mulai keberangkatan/)
